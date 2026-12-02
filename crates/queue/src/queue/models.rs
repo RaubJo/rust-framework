@@ -11,7 +11,7 @@ use super::__queueable::{
 };
 use super::{MissingModels, Queueable};
 use crate::Result;
-use crate::model::{__Models, __query, Changes, Created, Deleted, Model, Updated};
+use crate::model::{__Models, __query, Changes, Created, Deleted, Model, Restored, Updated};
 
 /// The keys of model `M` that a restore needs, and the rows it read for them. A `required` key
 /// belongs to a bare or `Option` field, so its missing row fails the restore. A key only `Vec`
@@ -36,7 +36,7 @@ impl<M: Model> Group for Rows<M> {
     fn load(&mut self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
             let keys: HashSet<_> = self.required.iter().chain(&self.optional).cloned().collect();
-            let models = __query::<M>().use_write_connection().find_many(keys).await?;
+            let models = __query::<M>().with_trashed().use_write_connection().find_many(keys).await?;
             self.found = models
                 .into_iter()
                 .map(|model| (M::META.key.get(&model).clone(), model))
@@ -134,6 +134,21 @@ fn created<M: Model>(stored: serde_json::Value, rows: &mut ModelRows) -> Result<
     let model = Field::<M>::new().collect(Fields::object(stored)?.take("model"), "model", rows)?;
 
     Ok(model.map(|model| Created { model }))
+}
+
+/// A restored event stores the model's key, just as a created event does.
+impl<M: Model> Queueable for Restored<M> {
+    fn __store(&self, rows: &mut ModelRows) -> Result<serde_json::Value> {
+        Created { model: self.model.clone() }.__store(rows)
+    }
+
+    fn __assemble(stored: serde_json::Value, rows: &ModelRows) -> Result<Self> {
+        Created::<M>::__assemble(stored, rows).map(|event| Self { model: event.model })
+    }
+
+    async fn __restore(stored: serde_json::Value) -> Result<Self> {
+        Created::<M>::__restore(stored).await.map(|event| Self { model: event.model })
+    }
 }
 
 /// Stored as `{"model": 42, "changes": ["email", "updated_at"]}`, with the names of the changed

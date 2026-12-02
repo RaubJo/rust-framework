@@ -1674,3 +1674,67 @@ async fn users_can_delete_their_posts(app: Application) -> laravel::Result<()> {
 Because auto-increment sequences continue incrementing across tests, assert against the keys returned by the models you created rather than hard-coded IDs like `1`.
 
 To learn more about database assertions, refreshing and seeding test databases, and testing model events, check out the [testing guide's database testing section](testing.md#testing-the-database).
+
+## Soft deletes
+
+Opt in with `#[model(soft_deletes)]` and a nullable `deleted_at` timestamp:
+
+```rust
+use laravel::model::model;
+use laravel::time::Timestamp;
+
+#[model(soft_deletes)]
+pub struct Post {
+    pub id: i64,
+    pub title: String,
+    pub deleted_at: Option<Timestamp>,
+}
+```
+
+Create the column with the schema's `soft_deletes()` helper. A nullable timestamp field alone
+still uses ordinary permanent deletion; the model must opt in. `#[column("removed_at")]` on
+`deleted_at` supports a different database column name.
+
+```rust
+let posts = Post::query().get().await?; // Excludes deleted rows.
+let all = Post::query().with_trashed().get().await?;
+let deleted = Post::query().only_trashed().get().await?;
+
+let mut post = Post::find_or_fail(1).await?;
+post.delete().await?;
+assert!(post.trashed());
+post.restore().await?;
+assert!(!post.trashed());
+post.force_delete().await?;
+```
+
+Soft deletion sets `deleted_at` and, when present, `updated_at`. Unlike ordinary model deletion,
+soft deletion borrows the model mutably so its timestamps remain available afterward. Restoration
+clears `deleted_at` and updates `updated_at`. `force_delete()` consumes the model and permanently
+removes the row, including an already soft-deleted row.
+
+The default scope applies to lookups, aggregates, pagination, subqueries, relationship queries,
+eager loading, and route model binding. Through relationships also exclude deleted intermediate
+models. `with_trashed()` removes the target model's implicit scope and preserves explicit filters;
+it does not remove an intermediate model's scope. Apply scope overrides to each input of a union.
+`fresh()` and `refresh()` can reload a deleted model already in memory, and queued model fields can
+be reloaded while soft-deleted. Replicas omit the deletion timestamp.
+
+Bulk operations return affected-row counts:
+
+```rust
+Post::query().filter(Post::title.eq("Draft")).delete().await?;
+Post::query().only_trashed().restore().await?;
+Post::query().only_trashed().force_delete().await?;
+```
+
+Bulk deletion sets timestamps, bulk restoration clears deletion timestamps on matching deleted
+rows, and bulk permanent deletion honors the query's scope. Joins, ordering, and limits use the
+same key-selection behavior as bulk updates. These operations run no model hooks or events.
+Raw `db::table(...)` queries remain unscoped and their `delete()` permanently removes rows.
+
+Instance deletion and `destroy()` run `Hooks::deleting` and dispatch `Deleted`. Instance
+restoration runs `Hooks::restoring` and dispatches `Restored`. `force_delete()` uses the existing
+deletion hook and event. `delete_quietly()` suppresses events; `model::without_events(...)` also
+works for restoration. Searchable models synchronize after instance restoration. Bulk writes,
+as with other bulk model updates, require explicit search synchronization.

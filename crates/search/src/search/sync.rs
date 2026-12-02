@@ -24,7 +24,7 @@ use crate::Result;
 use crate::db::{Builder, Values, Vector, col};
 use crate::error::ErrorContext as _;
 use crate::event::{Dispatcher, Event};
-use crate::model::{Created, Deleted, Model, Updated};
+use crate::model::{Created, Deleted, Model, Restored, Updated};
 use crate::queue::{Attempt, Job, JobOptions};
 use crate::time::ExactDuration;
 
@@ -290,7 +290,12 @@ fn listen_to<M: Searchable>(events: &mut Dispatcher) {
     events
         .listen_at_dispatch(created::<M>)
         .listen_at_dispatch(updated::<M>)
-        .listen_at_dispatch(deleted::<M>);
+        .listen_at_dispatch(deleted::<M>)
+        .listen_at_dispatch(restored::<M>);
+}
+
+pub(super) async fn restored<M: Searchable>(event: Event<Restored<M>>) -> Result<()> {
+    changed::<M>(&event.model).await
 }
 
 async fn created<M: Searchable>(event: Event<Created<M>>) -> Result<()> {

@@ -431,7 +431,7 @@ impl<M: Model> std::fmt::Debug for MassUpdateBuilder<M> {
 /// The subquery reads the keys through a derived table. MySQL can't update a table that a
 /// subquery reads directly, as a self-relation's `has` does, and it rejects a `LIMIT` directly
 /// inside `IN`.
-fn single_table<M: Model>(query: Builder<M>) -> Builder<M> {
+pub(super) fn single_table<M: Model>(query: Builder<M>) -> Builder<M> {
     let select = &query.select;
     let filters_its_table = select.joins.is_empty()
         && !select.filter.iter().any(Condition::has_subquery)
@@ -631,7 +631,34 @@ impl<M: Model> Builder<M> {
     /// Returns an error when the query has a `having` or a union, or when the query fails.
     #[track_caller]
     pub fn delete(&self) -> impl Future<Output = Result<u64>> + use<M> {
+        let query = single_table(self.clone().called_at(self.call_site()));
+        let deleted_at = M::DELETED_AT;
+        async move {
+            match deleted_at {
+                Some(column) => query.update_rows(Values::new().set(column.name(), crate::now().timestamp())).await,
+                None => query.delete_rows().await,
+            }
+        }
+    }
+
+    /// Permanently deletes matching rows, without hooks or events.
+    #[track_caller]
+    pub fn force_delete(&self) -> impl Future<Output = Result<u64>> + use<M> {
         single_table(self.clone().called_at(self.call_site())).delete_rows()
+    }
+
+    /// Restores matching soft-deleted rows, without hooks or events.
+    #[track_caller]
+    pub fn restore(&self) -> impl Future<Output = Result<u64>> + use<M> {
+        let query = self.clone().with_trashed().called_at(self.call_site())
+            .filter(M::DELETED_AT.map(|column| column.is_not_null()));
+        let query = single_table(query);
+        async move {
+            match M::DELETED_AT {
+                Some(column) => query.update_rows(Values::new().set(column.name(), None::<crate::time::Timestamp>)).await,
+                None => Ok(0),
+            }
+        }
     }
 
     /// Starts an update that adds `amount` to `column` in every row the query matches, as

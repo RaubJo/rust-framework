@@ -42,7 +42,7 @@ pub(crate) use laravel_database::model::*;
 pub use laravel_database::model::{
     __BelongsTo, __Connection, __Counts, __Date, __Embed, __Embedded, __Has, __HasMany, __Json, __MorphVariant,
     __PicksOrOwns, __Reaches, __ReachesRows, __Related, __RelationMethod, __Text, __Time, __Variant, __Vector,
-    __concat_fields, __create_many, __delete, __destroy, __distinct_morphs, __find, __first_or_create, __for_morph,
+    __concat_fields, __create_many, __delete, __destroy, __soft_delete, __restore, __force_delete, __distinct_morphs, __find, __first_or_create, __for_morph,
     __fresh, __hop, __insert, __is, __key, __load, __method_id, __morph_pair, __prefixed_bytes, __prefixed_len,
     __prefixed_names, __query, __refresh, __require_columns, __serde, __stamp, __update_or_create, __update_values,
     __upsert, __value, AnyRelation, Assignments, Children, ColumnsOf, CreateBuilder, Decrement, Definition, Embed,
@@ -60,7 +60,7 @@ pub use laravel_database::model::{
     IntoMorph, IntoMorphParent, IntoParent, IntoRow, JoinMorphColumns, JoinRow, JoinValues, Joined, JoinedQuery,
     KeySource, Many, ManyToMany, Meta, Model, ModelKey, ModelList, ModelNotFound, Morph, MorphEager, MorphKey,
     MorphMany, MorphOf, MorphOne, MorphQuery, MorphRelation, MorphTo, MorphToMany, MorphType, MorphedByMany, Numeric,
-    Ordered, Relation, RelationCount, RelationQuery, Replica, Stamp, SyncChanges, Unique, UpdateValue, Updated,
+    Ordered, Relation, RelationCount, RelationQuery, Replica, Restored, Stamp, SyncChanges, Unique, UpdateValue, Updated,
     without_events,
 };
 

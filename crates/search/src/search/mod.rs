@@ -72,7 +72,8 @@ pub trait Searchable: Model + __Declared {
     /// because Laravel can't tell which columns those read. An override decides on its own.
     #[must_use]
     fn needs_reindex(&self, changes: &Changes<Self>) -> bool {
-        if Self::__DOCUMENT.is_some()
+        if Self::DELETED_AT.is_some()
+            || Self::__DOCUMENT.is_some()
             || (Self::__DIMENSIONS.is_some() && self.embedding_input().is_some())
             || !Self::indexed(crate::model::__query::<Self>()).filters().is_empty()
         {

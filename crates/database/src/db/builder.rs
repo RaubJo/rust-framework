@@ -229,6 +229,8 @@ pub(crate) struct Select {
     pub(crate) joins: Vec<Join>,
     /// A conjunction. Nothing appends an `or` at this level.
     pub(crate) filter: Vec<Condition>,
+    /// The removable model soft-delete scope.
+    pub(crate) soft_delete: Option<Condition>,
     pub(crate) group_by: Vec<Expr>,
     pub(crate) having: Vec<Condition>,
     pub(crate) order_by: Vec<Order>,
@@ -281,6 +283,7 @@ impl Select {
             && self.columns.is_empty()
             && self.joins.is_empty()
             && self.filter.is_empty()
+            && self.soft_delete.is_none()
             && self.group_by.is_empty()
             && self.having.is_empty()
     }
@@ -292,6 +295,7 @@ impl Select {
             from,
             joins: Vec::new(),
             filter: Vec::new(),
+            soft_delete: None,
             group_by: Vec::new(),
             having: Vec::new(),
             order_by: Vec::new(),

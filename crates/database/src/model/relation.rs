@@ -2168,6 +2168,7 @@ where
             self.related_column
         )));
         let query = query.join(source, on).filter(self.condition());
+        let query = query.filter(P::DELETED_AT.map(|column| col(format!("{parent}.{}", column.name())).is_null()));
         query.filter(morph.as_ref().map(MorphColumn::condition))
     }
 }

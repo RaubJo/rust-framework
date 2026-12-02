@@ -248,7 +248,7 @@ impl Compiler<'_> {
                 self.condition(on, Group::Top)?;
             }
         }
-        self.filter(" where ", &query.filter)?;
+        self.scoped_filter(query)?;
         if !query.group_by.is_empty() {
             self.sql.push_str(" group by ");
             self.list(&query.group_by)?;
@@ -355,6 +355,15 @@ impl Compiler<'_> {
         }
 
         Ok(())
+    }
+
+    pub(super) fn scoped_filter(&mut self, query: &Select) -> Result<()> {
+        let Some(scope) = &query.soft_delete else {
+            return self.filter(" where ", &query.filter);
+        };
+        let mut conditions = query.filter.clone();
+        conditions.push(scope.clone());
+        self.filter(" where ", &conditions)
     }
 
     fn filter(&mut self, keyword: &str, conditions: &[Condition]) -> Result<()> {
@@ -1375,7 +1384,7 @@ impl Compiler<'_> {
         self.table("update", &query.from, true)?;
         self.sql.push_str(" set ");
         self.assignments(values)?;
-        self.filter(" where ", &query.filter)
+        self.scoped_filter(query)
     }
 
     fn delete(&mut self, query: &Select) -> Result<()> {
@@ -1390,7 +1399,7 @@ impl Compiler<'_> {
         }
         self.sql.push_str("from ");
         self.table("delete", &query.from, true)?;
-        self.filter(" where ", &query.filter)
+        self.scoped_filter(query)
     }
 
     fn truncate(&mut self, table: &Source) -> Result<()> {

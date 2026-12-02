@@ -501,7 +501,46 @@ column_tuples!(
 
 #[doc(hidden)]
 #[track_caller]
-pub fn __delete<M: Model>(model: M) -> impl Future<Output = Result<()>> + Send {
+pub fn __delete<M: Model>(mut model: M) -> impl Future<Output = Result<()>> + Send {
+    let location = Location::caller();
+    async move {
+        delete(&mut model, location).await?;
+        Ok(())
+    }
+}
+
+/// Deletes the model's row after the `deleting` hook, dispatches `Deleted`, and returns the number
+/// of deleted rows.
+pub(super) async fn delete<M: Model>(model: &mut M, location: &'static Location<'static>) -> Result<u64> {
+    model.deleting().await?;
+    let query = query_of(model).called_at(location).filter(key_is::<M>(key_of(model)));
+    let now = crate::now().timestamp();
+    let deleted = match M::DELETED_AT {
+        Some(column) => {
+            let mut values = crate::db::Values::new().set(column.name(), now);
+            if let Some(stamp) = M::META.updated_at {
+                values = values.set(stamp.name, now);
+            }
+            query.filter(column.is_null()).update_rows(values).await?
+        }
+        None => query.delete().await?,
+    };
+    if deleted != 0 || M::DELETED_AT.is_none() {
+        if M::DELETED_AT.is_some() {
+            model.__set_deleted_at(Some(now));
+            if let Some(stamp) = M::META.updated_at {
+                (stamp.set)(model, now);
+            }
+        }
+        fire(Deleted { model: model.clone() }).await?;
+    }
+    Ok(deleted)
+}
+
+/// Soft-deletes a model and updates its timestamp in memory.
+#[doc(hidden)]
+#[track_caller]
+pub fn __soft_delete<M: Model>(model: &mut M) -> impl Future<Output = Result<()>> + Send + '_ {
     let location = Location::caller();
     async move {
         delete(model, location).await?;
@@ -509,18 +548,49 @@ pub fn __delete<M: Model>(model: M) -> impl Future<Output = Result<()>> + Send {
     }
 }
 
-/// Deletes the model's row after the `deleting` hook, dispatches `Deleted`, and returns the number
-/// of deleted rows.
-async fn delete<M: Model>(model: M, location: &'static Location<'static>) -> Result<u64> {
-    model.deleting().await?;
-    let deleted = query_of(&model)
-        .called_at(location)
-        .filter(key_is::<M>(key_of(&model)))
-        .delete()
-        .await?;
-    fire(Deleted { model }).await?;
+/// Clears a model's deletion timestamp, retaining its connection.
+#[doc(hidden)]
+#[track_caller]
+pub fn __restore<M: Model>(model: &mut M) -> impl Future<Output = Result<()>> + Send + '_ {
+    let location = Location::caller();
+    async move {
+        let Some(column) = M::DELETED_AT else {
+            return Ok(());
+        };
+        model.restoring().await?;
+        let now = crate::now().timestamp();
+        let mut values = crate::db::Values::new().set(column.name(), None::<crate::time::Timestamp>);
+        if let Some(stamp) = M::META.updated_at {
+            values = values.set(stamp.name, now);
+        }
+        let query = query_of(model).called_at(location).filter(key_is::<M>(key_of(model)));
+        let changed = query.update_rows(values).await?;
+        if changed == 0 && !query.exists().await? {
+            return Err(super::ModelNotFound::new::<M>(&key_of(model)).into());
+        }
+        model.__set_deleted_at(None);
+        if let Some(stamp) = M::META.updated_at {
+            (stamp.set)(model, now);
+        }
+        fire(super::Restored { model: model.clone() }).await?;
+        Ok(())
+    }
+}
 
-    Ok(deleted)
+/// Permanently deletes a model, running its deletion hook and event.
+#[doc(hidden)]
+#[track_caller]
+pub fn __force_delete<M: Model>(model: M) -> impl Future<Output = Result<()>> + Send {
+    let location = Location::caller();
+    async move {
+        model.deleting().await?;
+        let deleted = query_of(&model).called_at(location)
+            .filter(key_is::<M>(key_of(&model))).force_delete().await?;
+        if deleted != 0 {
+            fire(Deleted { model }).await?;
+        }
+        Ok(())
+    }
 }
 
 #[doc(hidden)]
@@ -532,8 +602,8 @@ pub fn __destroy<M: Model>(
     let models = __query::<M>().find_many(keys);
     async move {
         let mut deleted = 0;
-        for model in models.await? {
-            deleted += delete(model, location).await?;
+        for mut model in models.await? {
+            deleted += delete(&mut model, location).await?;
         }
 
         Ok(deleted)

@@ -84,6 +84,11 @@ pub trait Hooks: Sized + Send + Sync + 'static {
         async { Ok(()) }
     }
 
+    /// Runs before a soft-deleted model is restored. An error stops the write.
+    fn restoring(&self) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
+
     /// Runs before `delete` or `destroy` deletes the model's row.
     ///
     /// # Errors
@@ -395,6 +400,13 @@ pub struct Updated<M> {
 #[derive(Clone, Debug)]
 pub struct Deleted<M> {
     /// The model whose row was deleted.
+    pub model: M,
+}
+
+/// The event dispatched after restoring one soft-deleted model.
+#[derive(Clone, Debug)]
+pub struct Restored<M> {
+    /// The restored model with its deletion timestamp cleared.
     pub model: M,
 }
 

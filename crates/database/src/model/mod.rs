@@ -53,7 +53,7 @@ pub use self::faker::{FakeInteger, Faker, Unique};
 pub use self::join_row::{IntoJoinValue, JoinRow, JoinValues, Joined, JoinedQuery};
 #[doc(hidden)]
 pub use self::join_row::{JoinColumn, JoinItem};
-pub use self::lifecycle::{Change, Changes, Created, Deleted, Draft, Hooks, Updated, without_events};
+pub use self::lifecycle::{Change, Changes, Created, Deleted, Draft, Hooks, Restored, Updated, without_events};
 pub use self::loaded::{
     BelongsTo, BelongsToMany, HasMany, HasManyThrough, HasOne, HasOneThrough, MorphMany, MorphOne, MorphToMany,
     MorphedByMany,
@@ -92,7 +92,7 @@ pub use self::update::save;
 pub use self::update::{__update_values, MassUpdateBuilder, UpdateBuilder, Updates};
 #[doc(hidden)]
 pub use self::write::{
-    __delete, __destroy, __first_or_create, __fresh, __insert, __refresh, __update_or_create, __upsert, Assignments,
+    __delete, __destroy, __soft_delete, __restore, __force_delete, __first_or_create, __fresh, __insert, __refresh, __update_or_create, __upsert, Assignments,
     Decrement, Increment, Null,
 };
 pub use self::write::{Columns, Fill, FillValue, FindOrCreate, FoundOrCreated, UpdateValue};
@@ -114,6 +114,14 @@ pub trait Model:
 
     /// The model's table, key, and columns.
     const META: Meta<Self>;
+
+    /// The nullable deletion timestamp, when the model opts into soft deletes.
+    const DELETED_AT: Option<Column<Self, Option<Timestamp>>> = None;
+
+    /// Updates the in-memory deletion timestamp after a successful write.
+    #[doc(hidden)]
+    fn __set_deleted_at(&mut self, _value: Option<Timestamp>) {}
+
 
     /// The builder that `create` returns, such as `PostCreate`, which has a setter for each column.
     type Create: From<CreateBuilder<Self>> + Into<CreateBuilder<Self>> + IntoFuture<Output = crate::Result<Self>> + Send;

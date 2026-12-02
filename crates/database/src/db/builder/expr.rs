@@ -466,6 +466,9 @@ impl Requalify<'_> {
             }
         }
         query.filter.iter_mut().for_each(|condition| self.condition(condition));
+        if let Some(scope) = &mut query.soft_delete {
+            self.condition(scope);
+        }
         query.group_by.iter_mut().for_each(|expr| self.expr(expr));
         query.having.iter_mut().for_each(|condition| self.condition(condition));
         query.order_by.iter_mut().for_each(|order| self.expr(&mut order.expr));

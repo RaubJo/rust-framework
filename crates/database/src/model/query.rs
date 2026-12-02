@@ -22,6 +22,7 @@ pub fn __query<M: Model>() -> Builder<M> {
     let mut query = Builder::new(on::<M>(), Source::from(M::META.table));
     query.timestamps = Timestamps::of::<M>();
     query.model_table = Some(M::META.table);
+    query.select.soft_delete = M::DELETED_AT.map(|column| column.is_null());
     query
 }
 
@@ -117,7 +118,7 @@ pub(crate) fn table_of<M: Model>() -> Builder {
 /// Returns a query of `M` on the connection that `model` was read from, for the model's own writes
 /// and reloads.
 pub fn query_of<M: Model>(model: &M) -> Builder<M> {
-    let mut query = __query::<M>();
+    let mut query = __query::<M>().with_trashed();
     if let Some(name) = &model.__connection().0 {
         query.on = On::Named(name.to_string());
     }
@@ -171,6 +172,21 @@ pub(crate) fn missing<M: Model>(key: &impl ComparableTo<M::Key>) -> ModelNotFoun
 
 /// Methods that run the query and read its rows into the query's model.
 impl<M: Model> Builder<M> {
+    /// Includes soft-deleted rows, preserving explicit filters.
+    pub fn with_trashed(mut self) -> Self {
+        self.select.soft_delete = None;
+        self
+    }
+
+    /// Returns only soft-deleted rows. Models without soft deletes return no rows.
+    pub fn only_trashed(mut self) -> Self {
+        self.select.soft_delete = Some(M::DELETED_AT.map_or_else(
+            || col(M::META.key.name()).is_null(),
+            |column| column.is_not_null(),
+        ));
+        self
+    }
+
     /// Runs the query and returns every matching model.
     ///
     /// ```no_run
